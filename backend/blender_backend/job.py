@@ -72,6 +72,7 @@ def run_task(definition: TaskDefinition, project_root: Path, job_id: str, params
 
     context.log("任务开始", task_name=definition.display_name)
     try:
+        context.output_dir.mkdir(parents=True, exist_ok=True)
         task_result = definition.handler(context, params)
         elapsed = round(time.time() - context.started_at, 3)
         result = {

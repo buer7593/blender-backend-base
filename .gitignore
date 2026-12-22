@@ -46,3 +46,5 @@ Thumbs.db
 *.fbx
 *.png
 .tmp/
+/tasks.local
+/release/

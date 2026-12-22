@@ -39,6 +39,13 @@ def main() -> int:
     project_root = Path(args.project_root).resolve()
     tasks_root = Path(args.tasks_root).resolve() if args.tasks_root else project_root / "tasks"
     tasks = discover_tasks(tasks_root)
+    # 显式的技能任务目录保持独立；本机扩展不能替换公共任务。
+    if not args.tasks_root:
+        local = discover_tasks(project_root / "tasks.local")
+        duplicates = sorted(tasks.keys() & local.keys())
+        if duplicates:
+            raise ValueError(f"Duplicate task ids: {duplicates}")
+        tasks.update(local)
 
     if args.list_tasks:
         print(format_task_list(tasks.values()))

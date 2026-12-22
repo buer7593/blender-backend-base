@@ -10,6 +10,12 @@ namespace XxTools.BlenderBackend
 {
     public static class BlenderBackendClient
     {
+        public static string ResolveBackendRoot(string fallbackRoot = "")
+        {
+            var configured = Environment.GetEnvironmentVariable("BLENDER_BACKEND_ROOT");
+            return string.IsNullOrWhiteSpace(configured) ? fallbackRoot : configured;
+        }
+
         public sealed class Result
         {
             public int ExitCode;

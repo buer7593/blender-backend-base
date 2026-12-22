@@ -4,7 +4,7 @@
 
 ## 快速验证
 
-在仓库根目录运行下列 PowerShell 命令。使用 Python 3 和 Blender 5.3.1 验证。若 Blender 不在 PATH 中，请先将环境变量 `BLENDER_EXE` 设为本机程序路径。
+在仓库根目录运行下列 PowerShell 命令。使用 Python 3 和 Blender 5.3.1 验证。启动器依次检查 -Blender、BLENDER_EXE、PATH 和 Windows 的 Blender 5.3 标准目录。运行以下样例前，若 Blender 不在 PATH 中，请先将环境变量 `BLENDER_EXE` 设为本机程序路径。
 
 ```powershell
 $blender = $env:BLENDER_EXE
@@ -23,6 +23,12 @@ if (!$blender) { $blender = (Get-Command blender -CommandType Application).Sourc
 - unity 目录提供 Unity 编辑器示例。在窗口填写底座目录和 Blender 路径，或设置 `BLENDER_BACKEND_ROOT` 和 `BLENDER_EXE`。只在 Editor 程序集使用。
 - [小风游戏道具制作与验收](https://github.com/buer7593/xiaofeng-game-prop-production) 通过 `--tasks-root` 加载自带任务。配合其 `prop_tools.py` 使用时，将本仓放在自选工具箱目录的 `Unity/Blender后台处理插件底座` 下，用 `--toolbox` 指定工具箱目录。
 - 任务脚本以本机权限执行。仅使用可信的任务和参数，不要将此命令行直接暴露为公共服务。
+
+## 通用任务和本机扩展
+
+- 任务及参数见[架构说明](docs/架构说明.md)。Python 宿主可通过 `backend/blender_backend/process_client.py` 的 `BlenderJob` 启动、轮询和取消自己的任务。
+- 将可信的本机任务放在仓库根目录的 `tasks.local/<任务名>/task.py`，或将 `tasks.local` 链接到外部目录。该入口由 Git 忽略。任务发现会执行模块顶层代码，不能放入不可信文件。重名直接报错。
+- 使用 `--tasks-root` 时仅加载指定目录。独立技能可自带任务，无需复制公共代码。Unity 客户端兼容 `ResolveBackendRoot(fallbackRoot)`，环境变量 `BLENDER_BACKEND_ROOT` 优先。
 
 ## 许可
 

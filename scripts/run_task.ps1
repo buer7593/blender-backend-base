@@ -21,6 +21,10 @@ if ([string]::IsNullOrWhiteSpace($Blender)) {
     if (!$Blender) {
         $candidate = Get-Command blender -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($candidate) { $Blender = $candidate.Source }
+        elseif ($env:ProgramFiles) {
+            $standard = Join-Path $env:ProgramFiles "Blender Foundation\Blender 5.3\blender.exe"
+            if (Test-Path -LiteralPath $standard -PathType Leaf) { $Blender = $standard }
+        }
     }
 }
 if ($Blender -and !(Test-Path -LiteralPath $Blender -PathType Leaf)) { throw "Blender executable not found." }
