@@ -1,0 +1,29 @@
+# Blender 后台处理插件底座
+
+在独立 Blender 进程中运行批处理任务，读取 JSON 参数，分任务保存日志与结果。支持 PowerShell、Unity 编辑器或命令行调用。
+
+## 快速验证
+
+在仓库根目录运行下列 PowerShell 命令。使用 Python 3 和 Blender 5.3.1 验证。若 Blender 不在 PATH 中，请先将环境变量 `BLENDER_EXE` 设为本机程序路径。
+
+```powershell
+$blender = $env:BLENDER_EXE
+if (!$blender) { $blender = (Get-Command blender -CommandType Application).Source }
+./scripts/run_task.ps1 -ListTasks
+& $blender --background --factory-startup --disable-autoexec --python-exit-code 1 --python examples/create_sample_assets.py
+./scripts/run_task.ps1 -Task model_check_reset -Params examples/model_check_reset.sample.json -Blender $blender
+./scripts/run_task.ps1 -Task texture_auto_mapping -Params examples/texture_auto_mapping.sample.json -Blender $blender
+```
+
+生成器在 examples 中创建或覆盖三个立方体 FBX 和一张渐变 PNG。请在干净目录运行。示例路径相对于仓库根目录。查看 `outputs/<job_id>/result.json` 的 `ok` 字段和产物。运行日志含本机路径，不要提交。
+
+## 接入
+
+- 模型检查和贴图映射可直接使用样例。减面、安全处理与四边面重拓扑需要调用方提供脚本或引擎。详见[架构说明](docs/架构说明.md)。
+- unity 目录提供 Unity 编辑器示例。在窗口填写底座目录和 Blender 路径，或设置 `BLENDER_BACKEND_ROOT` 和 `BLENDER_EXE`。只在 Editor 程序集使用。
+- [小风游戏道具制作与验收](https://github.com/buer7593/xiaofeng-game-prop-production) 通过 `--tasks-root` 加载自带任务。配合其 `prop_tools.py` 使用时，将本仓放在自选工具箱目录的 `Unity/Blender后台处理插件底座` 下，用 `--toolbox` 指定工具箱目录。
+- 任务脚本以本机权限执行。仅使用可信的任务和参数，不要将此命令行直接暴露为公共服务。
+
+## 许可
+
+自有代码和文档按 [MIT](LICENSE) 发布。Blender、Unity、外部引擎和输入素材适用各自的许可。

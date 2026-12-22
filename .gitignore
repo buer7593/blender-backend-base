@@ -1,0 +1,48 @@
+# Runtime outputs
+logs/
+outputs/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments and local caches
+.venv/
+venv/
+.env
+.cache/
+.pytest_cache/
+
+# Unity generated files
+Library/
+Temp/
+Obj/
+Build/
+Builds/
+Logs/
+UserSettings/
+*.csproj
+*.sln
+*.user
+*.pidb
+*.booproj
+
+# Blender temporary files
+*.blend1
+*.blend2
+*.blend@
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
+
+# Local settings, generated samples and run data
+.env.*
+*.log
+*.blend
+*.fbx
+*.png
+.tmp/

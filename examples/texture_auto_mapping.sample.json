@@ -1,0 +1,9 @@
+{
+  "source_model": "examples/source_model.fbx",
+  "target_model": "examples/target_model.fbx",
+  "source_texture": "examples/source_basecolor.png",
+  "resolution": 2048,
+  "ray_distance": 0.08,
+  "margin": 16,
+  "auto_align": false
+}
