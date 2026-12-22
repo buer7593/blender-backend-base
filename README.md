@@ -17,6 +17,20 @@ if (!$blender) { $blender = (Get-Command blender -CommandType Application).Sourc
 
 生成器在 examples 中创建或覆盖三个立方体 FBX 和一张渐变 PNG。请在干净目录运行。示例路径相对于仓库根目录。查看 `outputs/<job_id>/result.json` 的 `ok` 字段和产物。运行日志含本机路径，不要提交。
 
+## 长任务
+
+短任务仍按上面的命令运行。只有选择快照渲染时才需要保存场景副本。下面的命令在仓库根目录运行。
+
+```powershell
+python backend/jobs.py submit ./shot.blend --job shot01 --start 1 --end 48
+python backend/jobs.py status shot01 --watch
+python backend/jobs.py verify shot01
+```
+
+提交会等待场景打包和独立重开。成功后可以继续编辑原文件。`outputs/shot01/frames/` 保存逐帧图像。`verify` 检查完整性，缺帧或损坏时用 `python backend/jobs.py resume shot01 --wait`。进程异常消失时先用 `recover` 登记中断。
+
+详见[快照与任务管理](docs/快照与任务管理.md)，包括只存快照、多层 EXR、取消、故障恢复、适用场景及回归测试。
+
 ## 接入
 
 - 模型检查和贴图映射可直接使用样例。减面、安全处理与四边面重拓扑需要调用方提供脚本或引擎。详见[架构说明](docs/架构说明.md)。

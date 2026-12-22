@@ -73,6 +73,7 @@ def run(context: JobContext, params: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError(f"人物基准模型高度无效: {reference_height}")
 
     records: list[dict[str, Any]] = []
+    context.progress(0, len(input_paths), "准备比例检查")
     for index, source in enumerate(input_paths, start=1):
         clear_scene(bpy)
         imported = import_model(bpy, source)
@@ -133,6 +134,7 @@ def run(context: JobContext, params: dict[str, Any]) -> dict[str, Any]:
                 output=str(output_path),
             )
         records.append(record)
+        context.progress(index, len(input_paths), "已检查模型", model=str(source))
 
     report = {
         "blender": bpy.app.version_string,

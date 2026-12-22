@@ -51,6 +51,7 @@ def run(context: JobContext, params: dict[str, Any]) -> dict[str, Any]:
     reference_mesh_names = list(reference_by_name)
 
     records: list[dict[str, Any]] = []
+    context.progress(0, len(object_map), "准备比例检查")
     for index, (reference_name, source_folder) in enumerate(object_map.items(), start=1):
         if not source_folder or Path(source_folder).name != source_folder or source_folder in {".", ".."}:
             raise ValueError("请传入单层源目录名称")
@@ -99,6 +100,7 @@ def run(context: JobContext, params: dict[str, Any]) -> dict[str, Any]:
             "fbx_reimport": reimport_check,
         }
         records.append(record)
+        context.progress(index, len(object_map), "已检查模型", model=record["source"])
         context.log("按最新参考调整完成", source_folder=source_folder, target_height_m=target_height, output=str(output_path))
 
     report = {
