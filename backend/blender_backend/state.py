@@ -1,6 +1,7 @@
 """跨进程状态文件。只有持有运行锁的进程可以推进任务状态。"""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -64,9 +65,10 @@ def write_result(path: Path, payload: dict) -> None:
 
 
 @contextmanager
-def lease(folder: Path):
+def lease(folder: Path, *, render=False):
     # 文件保留，内核在进程退出时释放锁，无需删除锁文件或猜测 PID。
-    with (folder / "worker.lock").open("a+b") as handle:
+    lock = folder / ("render-slot.lock" if render else "worker.lock")
+    with lock.open("a+b") as handle:
         handle.seek(0)
         try:
             if os.name == "nt":
@@ -76,6 +78,8 @@ def lease(folder: Path):
                 import fcntl
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
+            if render and exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise
             raise Busy("任务正在运行或运行锁不可用") from exc
         yield
 

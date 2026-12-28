@@ -1,4 +1,5 @@
 """共享渲染槽只约束选择同一目录的后台进程。"""
+import errno
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -54,7 +56,7 @@ class RenderSlotTests(unittest.TestCase):
         self.fail("未进入等待状态")
 
     def test_cross_process_and_light_job(self):
-        with lease(self.slot):
+        with lease(self.slot, render=True):
             heavy, job = self.launch("heavy")
             self.queued(job)
             light, other = self.launch("light", slot=False)
@@ -67,7 +69,7 @@ class RenderSlotTests(unittest.TestCase):
         self.assertFalse(read(job / "status.json")["waiting_for_slot"])
 
     def test_cancel_and_timeout_before_handler(self):
-        with lease(self.slot):
+        with lease(self.slot, render=True):
             p, job = self.launch("cancel")
             self.queued(job)
             request_cancel(job)
@@ -84,8 +86,27 @@ class RenderSlotTests(unittest.TestCase):
         p, job = self.launch("fails", fail=True)
         self.assertEqual(p.wait(timeout=5), 1)
         self.assertEqual((job / "calls").read_text(), "x")
-        with lease(self.slot):
+        with lease(self.slot, render=True):
             self.assertIn("handler busy", read(job / "result.json")["error"])
+
+    def test_slot_never_impersonates_another_worker(self):
+        with lease(self.slot, render=True), lease(self.slot):
+            self.assertTrue((self.slot / "render-slot.lock").exists())
+        write_result(self.slot / "status.json", {"state": "completed"})
+        p, folder = self.launch("job-dir", timeout=30)
+        self.assertEqual(p.wait(timeout=5), 1)
+        self.assertFalse((folder / "calls").exists())
+
+    def test_slot_distinguishes_io_error_from_contention(self):
+        op = "msvcrt.locking" if os.name == "nt" else "fcntl.flock"
+        with patch(op, side_effect=OSError(errno.EIO, "io failure")):
+            with self.assertRaises(OSError), lease(self.slot, render=True):
+                self.fail("lock error swallowed")
+
+    def test_empty_timeout_uses_default(self):
+        p, job = self.launch("default", timeout="")
+        self.assertEqual(p.wait(timeout=5), 0)
+        self.assertTrue((job / "calls").is_file())
 
     def test_lost_worker_is_not_shown_as_queued(self):
         folder = self.root / "lost"

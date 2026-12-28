@@ -5,12 +5,13 @@ import shutil
 from pathlib import Path
 
 from blender_backend.frames import Sequence, digest, fingerprint, interval, manifest
-from blender_backend.job import TaskDefinition
+from blender_backend.job import TaskDefinition, render_slot
 from blender_backend.state import replace, write_result
 
 
 def register():
-    return TaskDefinition("render_frames", "快照渲染", "按帧校验并显式恢复 PNG 或多层 EXR", run)
+    return TaskDefinition("render_frames", "快照渲染", "按帧校验并显式恢复 PNG 或多层 EXR", run,
+                          manages_render_slot=True)
 
 
 def open_scene(bpy, path):
@@ -108,6 +109,27 @@ def run(ctx, params):
         ctx.publish("running", "已保存快照", snapshot_only=True, completed=1, total=1)
         return {**ids, "snapshot_only": True}
 
+    # An asynchronous submit can return as soon as the immutable snapshot is ready.
+    # A queued worker need not keep that whole scene resident while waiting.
+    def unload():
+        nonlocal scene
+        if "FINISHED" not in bpy.ops.wm.read_factory_settings(use_empty=True):
+            raise RuntimeError("等待前无法卸载场景")
+        scene = None
+
+    with render_slot(ctx, on_wait=unload):
+        if scene is None:
+            if manifest(folder) != data:
+                raise ValueError("等待期间快照清单发生变化")
+            scene = open_scene(bpy, folder / "snapshot.blend")
+            check_assets(bpy)
+        ctx.check_cancel()
+        return render_sequence(bpy, ctx, scene, seq, data, ids)
+
+
+def render_sequence(bpy, ctx, scene, seq, data, ids):
+    folder = ctx.output_dir
+    total = len(seq.frames)
     seq.path.mkdir(exist_ok=True)
     settings = scene.render.image_settings
     if hasattr(settings, "media_type"):

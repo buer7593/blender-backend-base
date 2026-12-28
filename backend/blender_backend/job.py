@@ -5,7 +5,7 @@ import os
 import time
 import traceback
 import uuid
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -22,6 +22,7 @@ class TaskDefinition:
     display_name: str
     description: str
     handler: TaskHandler
+    manages_render_slot: bool = False
 
 
 @dataclass
@@ -121,7 +122,7 @@ def run_task(definition: TaskDefinition, project_root: Path, job_id: str, params
 
 
 @contextmanager
-def render_slot(ctx: JobContext):
+def render_slot(ctx: JobContext, *, on_wait=None):
     """Only selected heavy jobs share a lock, even across different project roots."""
     location = os.getenv("BLENDER_BACKEND_RENDER_SLOT")
     if not location:
@@ -130,9 +131,11 @@ def render_slot(ctx: JobContext):
     slot = Path(location)
     if not slot.is_absolute() or not slot.is_dir() or slot.resolve() != slot:
         raise ValueError("渲染槽必须是已存在且未重定向的绝对目录")
-    if slot == ctx.output_dir or (slot / "worker.lock").resolve() != slot / "worker.lock":
+    lock = slot / "render-slot.lock"
+    if (slot == ctx.output_dir or lock.resolve() != lock or
+            any((slot / name).exists() for name in ("status.json", "manifest.json", "worker.lock"))):
         raise ValueError("渲染槽不能复用任务目录或重定向锁文件")
-    timeout = int(os.getenv("BLENDER_BACKEND_SLOT_TIMEOUT", "600"))
+    timeout = int(os.getenv("BLENDER_BACKEND_SLOT_TIMEOUT") or "600")
     if not 0 <= timeout <= 86400:
         raise ValueError("渲染槽等待秒数必须介于 0 和 86400 之间")
 
@@ -144,7 +147,7 @@ def render_slot(ctx: JobContext):
             if waiting and time.monotonic() >= deadline:
                 raise TimeoutError("渲染槽超时，尚未执行任务")
             try:
-                stack.enter_context(lease(slot))
+                stack.enter_context(lease(slot, render=True))
                 break
             except Busy as exc:
                 remaining = deadline - time.monotonic()
@@ -153,6 +156,8 @@ def render_slot(ctx: JobContext):
                 if not waiting:
                     ctx.publish("running", "等待共享渲染槽", cancellable=True, waiting_for_slot=True)
                     waiting = True
+                    if on_wait:
+                        on_wait()
                 time.sleep(min(0.5, remaining))
         if waiting:
             ctx.publish("running", "已获得渲染槽", cancellable=False, waiting_for_slot=False)
@@ -171,7 +176,7 @@ def execute(context: JobContext, definition: TaskDefinition, params: dict[str, A
     }
     try:
         context.log("任务开始", task_name=definition.display_name)
-        with render_slot(context):
+        with nullcontext() if definition.manages_render_slot else render_slot(context):
             data = definition.handler(context, params)
         json.dumps(data, allow_nan=False)
         result.update(ok=True, state="completed", data=data)
