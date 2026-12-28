@@ -51,14 +51,18 @@ def launch(args):
 
     job = BlenderJob(executable(args.blender), ROOT, "render_frames", params,
                      job_id=folder.name, resume=resume, builtin=True)
-    # 提交成功前必须确认当前子进程已完成快照，不借用历史状态。
-    while job.poll() is None:
-        if not args.wait and args.action != "snapshot" and (folder / "status.json").is_file():
-            state = read(folder / "status.json")
-            if (state["pid"] == job.process.pid and state["state"] == "running"
-                    and state.get("snapshot_sha256") and state["attempt"] != params.get("resume_attempt")):
-                return state
-        time.sleep(0.05)
+    if args.wait or args.action == "snapshot":
+        # Only asynchronous submissions can return before process exit.
+        job.wait()
+    else:
+        # 提交成功前必须确认当前子进程已完成快照，不借用历史状态。
+        while job.poll() is None:
+            if (folder / "status.json").is_file():
+                state = read(folder / "status.json")
+                if (state["pid"] == job.process.pid and state["state"] == "running"
+                        and state.get("snapshot_sha256") and state["attempt"] != params.get("resume_attempt")):
+                    return state
+            time.sleep(0.05)
     if job.process.returncode:
         detail = ""
         if (folder / "status.json").exists():

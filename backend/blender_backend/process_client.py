@@ -40,6 +40,12 @@ class BlenderJob:
             self._log.close()
             raise
 
+    def wait(self):
+        """Block until exit without repeatedly checking status files or timers."""
+        code = self.process.wait()
+        self._log.close()
+        return code
+
     def poll(self):
         result = self.process.poll()
         if result is not None:
