@@ -5,7 +5,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-from .state import directory
+from .state import directory, read
 
 
 class BlenderJob:
@@ -15,11 +15,26 @@ class BlenderJob:
         runner = self.root / 'backend' / 'run_blender_task.py'
         if not executable.is_file() or not runner.is_file():
             raise FileNotFoundError('找不到 Blender 或后台底座入口')
+        self.task = task
         self.job_id = job_id or 'host_' + uuid.uuid4().hex
         self.directory = directory(self.root, self.job_id)
+        self._previous_attempt = None
         if resume:
-            if not (self.directory / "status.json").is_file():
+            status_path = self.directory / "status.json"
+            if not status_path.is_file():
                 raise ValueError("没有可用的任务状态")
+            prior = read(status_path)
+            if not isinstance(prior, dict):
+                raise ValueError("任务状态格式无效")
+            previous_attempt = prior.get("attempt")
+            if not isinstance(previous_attempt, str) or not previous_attempt:
+                raise ValueError("任务状态缺少运行标识")
+            if isinstance(params, dict) and "resume_attempt" in params:
+                if params["resume_attempt"] != previous_attempt:
+                    raise ValueError("续跑标识与当前任务状态不符")
+            elif task == "render_frames" and isinstance(params, dict) and not params:
+                params = {"resume_attempt": previous_attempt}
+            self._previous_attempt = previous_attempt
         else:
             self.directory.mkdir(parents=True)
         prefix = uuid.uuid4().hex + "-" if resume else ""
@@ -40,11 +55,28 @@ class BlenderJob:
             self._log.close()
             raise
 
+    def wait(self):
+        """Block until exit without repeatedly checking status files or timers."""
+        code = self.process.wait()
+        self._log.close()
+        return code
+
     def poll(self):
         result = self.process.poll()
         if result is not None:
             self._log.close()
         return result
+
+    def _matches_current_run(self, result, current):
+        attempt = result.get('attempt')
+        return (
+            isinstance(attempt, str) and bool(attempt)
+            and attempt != self._previous_attempt
+            and current.get('attempt') == attempt
+            and type(current.get('pid')) is int and current.get('pid') == self.process.pid
+            and result.get('job_id') == current.get('job_id') == self.job_id
+            and result.get('task_id') == current.get('task_id') == self.task
+        )
 
     def result(self):
         code = self.poll()
@@ -53,9 +85,20 @@ class BlenderJob:
         result_path = self.directory / 'result.json'
         if not result_path.is_file():
             raise RuntimeError('后台异常退出（代码 %s），日志：%s' % (code, self.log_path))
-        result = json.loads(result_path.read_text(encoding='utf-8'))
-        if code != 0 or not result.get('ok') or result.get('attempt') != self.status().get('attempt'):
-            raise RuntimeError(result.get('error', '后台失败') + '\n日志：' + str(self.log_path))
+        result = read(result_path)
+        current = self.status()
+        if not isinstance(result, dict) or not isinstance(current, dict):
+            raise RuntimeError('后台回执格式无效\n日志：' + str(self.log_path))
+        matched = self._matches_current_run(result, current)
+        if code != 0:
+            if matched and result.get('error'):
+                raise RuntimeError(str(result['error']) + '\n日志：' + str(self.log_path))
+            raise RuntimeError('后台异常退出（代码 %s），日志：%s' % (code, self.log_path))
+        if (not matched or result.get('ok') is not True
+                or result.get('state') != 'completed' or current.get('state') != 'completed'):
+            if matched and result.get('error'):
+                raise RuntimeError(str(result['error']) + '\n日志：' + str(self.log_path))
+            raise RuntimeError('后台回执与本次运行不符\n日志：' + str(self.log_path))
         return result
 
     def status(self):
