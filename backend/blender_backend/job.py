@@ -5,11 +5,12 @@ import os
 import time
 import traceback
 import uuid
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from .state import Cancelled, directory, lease, read, replace, write_result
+from .state import Busy, Cancelled, directory, lease, read, replace, write_result
 
 
 TaskHandler = Callable[["JobContext", dict[str, Any]], dict[str, Any]]
@@ -35,6 +36,8 @@ class JobContext:
     _status: dict = field(default_factory=dict, repr=False)
 
     def publish(self, state: str, message: str, **values: Any) -> None:
+        if state != "running" and "waiting_for_slot" in self._status:
+            self._status["waiting_for_slot"] = False
         self._status.update(values)
         self._status.update(job_id=self.job_id, task_id=self.task_id, attempt=self.attempt,
                             state=state, message=message, updated_at=time.time(),
@@ -117,6 +120,47 @@ def run_task(definition: TaskDefinition, project_root: Path, job_id: str, params
         return execute(context, definition, params)
 
 
+@contextmanager
+def render_slot(ctx: JobContext):
+    """Only selected heavy jobs share a lock, even across different project roots."""
+    location = os.getenv("BLENDER_BACKEND_RENDER_SLOT")
+    if not location:
+        yield
+        return
+    slot = Path(location)
+    if not slot.is_absolute() or not slot.is_dir() or slot.resolve() != slot:
+        raise ValueError("渲染槽必须是已存在且未重定向的绝对目录")
+    if slot == ctx.output_dir or (slot / "worker.lock").resolve() != slot / "worker.lock":
+        raise ValueError("渲染槽不能复用任务目录或重定向锁文件")
+    timeout = int(os.getenv("BLENDER_BACKEND_SLOT_TIMEOUT", "600"))
+    if not 0 <= timeout <= 86400:
+        raise ValueError("渲染槽等待秒数必须介于 0 和 86400 之间")
+
+    deadline = time.monotonic() + timeout
+    waiting = False
+    with ExitStack() as stack:
+        while True:
+            ctx.check_cancel()
+            if waiting and time.monotonic() >= deadline:
+                raise TimeoutError("渲染槽超时，尚未执行任务")
+            try:
+                stack.enter_context(lease(slot))
+                break
+            except Busy as exc:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("渲染槽超时，尚未执行任务") from exc
+                if not waiting:
+                    ctx.publish("running", "等待共享渲染槽", cancellable=True, waiting_for_slot=True)
+                    waiting = True
+                time.sleep(min(0.5, remaining))
+        if waiting:
+            ctx.publish("running", "已获得渲染槽", cancellable=False, waiting_for_slot=False)
+        ctx.check_cancel()
+        # Keep handler errors outside the retry loop. A handler must run at most once.
+        yield
+
+
 def execute(context: JobContext, definition: TaskDefinition, params: dict[str, Any]) -> int:
     context.publish("running", "任务开始", completed=0, total=None, percent=None,
                     cancellable=False)
@@ -127,7 +171,8 @@ def execute(context: JobContext, definition: TaskDefinition, params: dict[str, A
     }
     try:
         context.log("任务开始", task_name=definition.display_name)
-        data = definition.handler(context, params)
+        with render_slot(context):
+            data = definition.handler(context, params)
         json.dumps(data, allow_nan=False)
         result.update(ok=True, state="completed", data=data)
     except Exception as exc:

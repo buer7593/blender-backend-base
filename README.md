@@ -31,6 +31,22 @@ python backend/jobs.py verify shot01
 
 详见[快照与任务管理](docs/快照与任务管理.md)，包括只存快照、多层 EXR、取消、故障恢复、适用场景及回归测试。
 
+## 跨项目安排重任务
+
+同一台机器上，给争用同一块显卡或大内存的任务指定同一个空闲专用目录。只在启动重任务的进程中设置以下环境变量。每个独立启动窗口使用相同的绝对路径。
+
+```powershell
+$slot = Join-Path $env:LOCALAPPDATA 'BlenderBackend/render-slot'
+[void][IO.Directory]::CreateDirectory($slot)
+$env:BLENDER_BACKEND_RENDER_SLOT = $slot
+$env:BLENDER_BACKEND_SLOT_TIMEOUT = '600'
+python backend/jobs.py submit ./shot.blend --job shot02 --wait
+```
+
+- 已配置的进程在执行任务函数前获取目录内的 `worker.lock`。等待时可用 `status` 查看 `waiting_for_slot`，可用 `cancel` 取消。默认等待上限 600 秒，可设为 0 至 86400，0 表示忙时立即失败。超时不会自动重试。还没生成快照时需另用新任务编号。
+- 轻任务在未设置变量的窗口照常并行。独立显卡可分配不同目录。勿使用任务输出目录、重定向目录或网络共享。不要在运行时删除锁文件。操作系统在进程退出时释放锁。
+- 场景加载、渲染和大对象分配请放在任务函数内。等待期间 Blender 已启动，模块发现也已执行。这个选项不限制单个场景的内存，不控制未接入的程序。请避免大量进程同时进入等待。
+
 ## 接入
 
 - 模型检查和贴图映射可直接使用样例。减面、安全处理与四边面重拓扑需要调用方提供脚本或引擎。详见[架构说明](docs/架构说明.md)。

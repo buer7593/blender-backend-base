@@ -90,6 +90,7 @@ def status(folder: Path) -> dict:
                 state = read(folder / "status.json")
                 if state["state"] == "running":
                     state["worker_active"] = False
+                    state.pop("waiting_for_slot", None)
         except Busy:
             state["worker_active"] = True
     return state
@@ -112,6 +113,7 @@ def recover(folder: Path) -> dict:
         current = read(folder / "status.json")
         if current["state"] != "running":
             return current
+        current.pop("waiting_for_slot", None)
         receipt = folder / "result.json"
         result = read(receipt) if receipt.exists() else {}
         if result.get("attempt") == current["attempt"]:
