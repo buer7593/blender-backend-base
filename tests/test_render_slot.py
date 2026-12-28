@@ -117,6 +117,27 @@ class RenderSlotTests(unittest.TestCase):
         self.assertEqual(recover(folder)["state"], "interrupted")
         self.assertFalse(status(folder).get("waiting_for_slot"))
 
+    @unittest.skipUnless(os.name == "nt", "Windows sharing violations")
+    @patch("blender_backend.state.time.sleep")
+    def test_retry_only_busy_status_reads(self, sleep):
+        path = self.root / "status.json"
+        with patch.object(Path, "read_text", side_effect=[PermissionError(), '{"state":"running"}']):
+            self.assertEqual(read(path)["state"], "running")
+        sleep.assert_called_once_with(0.02)
+        sleep.reset_mock()
+        with patch.object(Path, "read_text", side_effect=PermissionError()) as denied:
+            with self.assertRaises(PermissionError):
+                read(path)
+            self.assertEqual(denied.call_count, 6)
+            self.assertEqual(sleep.call_count, 5)
+            sleep.reset_mock()
+            with self.assertRaises(PermissionError):
+                read(self.root / "result.json")
+        with patch.object(Path, "read_text", return_value="{"):
+            with self.assertRaises(json.JSONDecodeError):
+                read(path)
+        sleep.assert_not_called()
+
     def test_missing_slot_does_not_silently_run(self):
         self.slot = self.root / "missing"
         p, job = self.launch("invalid")

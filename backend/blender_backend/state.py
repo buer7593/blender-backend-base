@@ -30,20 +30,27 @@ def directory(root: Path, job_id: str) -> Path:
     return path
 
 
-def read(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def replace(src: Path, dst: Path) -> None:
-    # Windows 上另一个进程读状态时可能短暂占用目标。
+def _retry_permission(operation):
+    # Windows 上替换状态文件和并发读取可能短暂互斥。最多等 300 ms。
     for retry in range(6):
         try:
-            os.replace(src, dst)
-            return
+            return operation()
         except PermissionError:
             if retry == 5:
                 raise
             time.sleep(0.02 * (retry + 1))
+
+
+def read(path: Path) -> dict:
+    if os.name == "nt" and path.name == "status.json":
+        text = _retry_permission(lambda: path.read_text(encoding="utf-8"))
+    else:
+        text = path.read_text(encoding="utf-8")
+    return json.loads(text)
+
+
+def replace(src: Path, dst: Path) -> None:
+    _retry_permission(lambda: os.replace(src, dst))
 
 
 def write_result(path: Path, payload: dict) -> None:

@@ -23,8 +23,8 @@ class TaskRoots(unittest.TestCase):
 
     def listing(self, *args):
         return subprocess.run(
-            [sys.executable, "-B", RUNNER, "--project-root", self.root, "--list-tasks", *args],
-            capture_output=True, text=True,
+            [sys.executable, "-X", "utf8", "-B", RUNNER, "--project-root", self.root, "--list-tasks", *args],
+            capture_output=True, encoding="utf-8",
         )
 
     def test_default_includes_local(self):
