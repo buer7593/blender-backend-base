@@ -108,7 +108,9 @@ def main():
         else:
             command.add_argument("job")
         if name == "status":
-            command.add_argument("--watch", action="store_true", help="每秒输出状态直到结束或失联")
+            output = command.add_mutually_exclusive_group()
+            output.add_argument("--watch", action="store_true", help="每秒输出状态直到结束或失联")
+            output.add_argument("--watch-changes", action="store_true", help="每秒检查，仅在状态变化时输出")
         if name in ("submit", "snapshot", "resume"):
             command.add_argument("--blender")
             command.add_argument("--wait", action="store_true")
@@ -116,9 +118,12 @@ def main():
     args = parser.parse_args()
     try:
         result = dispatch(args)
-        if args.action == "status" and args.watch:
+        if args.action == "status" and (args.watch or args.watch_changes):
+            previous = None
             while result["state"] == "running" and result["worker_active"]:
-                print(json.dumps(result, ensure_ascii=False), flush=True)
+                if args.watch or result != previous:
+                    print(json.dumps(result, ensure_ascii=False), flush=True)
+                    previous = result
                 time.sleep(1)
                 result = dispatch(args)
             print(json.dumps(result, ensure_ascii=False))
